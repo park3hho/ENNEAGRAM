@@ -42,6 +42,9 @@
   ul{padding-left:18px;margin:0}
   .warn{border-left:3px solid #c0392b;padding:8px 12px;background:#fff;font-size:14px;margin-top:18px}
   footer{margin-top:auto;padding-top:28px;font-size:12px;color:#888}
+  .tb-opts{border-top:1px solid #ddd}
+  .tb-opts button{display:block;width:100%;padding:18px 4px;border:0;border-bottom:1px solid #ddd;background:none;font-size:17px;color:#1d1f24;cursor:pointer;text-align:left;word-break:keep-all}
+  .tb-opts button:hover{background:#f0f0ec}
   .hide{display:none}
 </style>
 </head>
@@ -65,17 +68,27 @@
     <div class="nav"><button id="back">이전 문항</button><button id="restart">처음부터</button></div>
   </section>
 
+  <section id="tb" class="hide">
+    <div class="count" style="margin-top:18px"><span id="tbnum"></span><span></span></div>
+    <div class="q" style="min-height:0">두 문장 중 평소의 나에 더 가까운 쪽을 골라 주세요.</div>
+    <div class="tb-opts" id="tbopts"></div>
+  </section>
+
   <section id="result" class="hide">
     <div class="res-type">나의 에니어그램 유형</div>
     <div class="res-name" id="rname"></div>
     <p id="rsum"></p>
+    <p class="muted" id="rconf"></p>
     <div id="rwarn"></div>
     <h2>강점</h2><ul id="rstr"></ul>
     <h2>주의할 점</h2><ul id="rcare"></ul>
     <h2>성장 방향</h2><p id="rgrow"></p>
     <h2>9가지 유형 점수</h2>
     <div class="rows" id="rows"></div>
-    <p class="muted" style="margin-top:10px">점수 범위 13~65. 날개는 주 유형 양옆 번호 중 점수가 높은 쪽입니다.</p>
+    <p class="muted" style="margin-top:10px">상대 점수 0~100. 50이 내 평균이며, 높을수록 그 유형 성향이 강합니다.</p>
+    <h2>3가지 중심</h2>
+    <div class="rows" id="rcenter"></div>
+    <p class="muted" style="margin-top:10px">본능(8·9·1번), 감정(2·3·4번), 사고(5·6·7번) 유형 점수의 비율입니다.</p>
     <button class="btn" id="share">결과 복사하기</button>
     <button class="btn ghost" id="again">다시 하기</button>
     <a class="btn ghost" style="text-align:center;text-decoration:none" href="https://pf.kakao.com/_gTPxmX">카카오톡 채널 추가하기</a>
@@ -97,11 +110,34 @@ const TYPES = {
  8:{n:'도전자',s:'강한 의지로 상황을 이끄는 리더형입니다. 내 사람을 지키고 부당함에 맞섭니다.',st:['결단력과 추진력','보호 본능과 의리','위기에 강함'],c:['상대를 압도하기 쉬움','약한 모습을 숨김','화가 바로 드러남'],g:'마음을 열고 부드러움을 보여 주는 용기를 내면, 2번의 따뜻함이 살아납니다.'},
  9:{n:'평화주의자',s:'갈등을 피하고 조화를 만드는 편안한 사람입니다. 여러 입장을 두루 이해합니다.',st:['포용력과 수용','중재 능력','안정감을 주는 태도'],c:['내 의견을 미루기 쉬움','중요한 일을 미룸','갈등을 덮어 두다 쌓임'],g:'내가 원하는 것을 분명히 말하고 실행하면, 3번의 목표 의식과 활력이 더해집니다.'}
 };
-const KEY='ido_enneagram_v1';
+// ===== 채점 설계 C안 (2026-12-13) =====
+// 1) 응답 -2~+2 (보통이다=0), 역문항 부호 반전
+// 2) 주 유형 x1.0, 혼동 유형 x-0.3
+// 3) 개인 보정: 9유형 평균 빼기
+// 4) 1·2위 차 < GAP 이면 양자택일 결선 2문항, 선택당 +2
+// 5) 결과: 주 유형, 날개(차 < 2 면 균형형), 3중심 비율, 확신도
+const W_MAIN = 1.0, W_CONF = -0.3, GAP = 4, TB_BONUS = 2, WING_EVEN = 2;
+const CONF = {1:[6,3],2:[9,6],3:[8,7,1],4:[5],5:[4,9],6:[1,9,2],7:[3],8:[3],9:[2,5,6]};
+const PAIRS = {
+ '1-6':[['기준에 맞게 제대로 하는 것이 가장 중요하다.','믿을 만한지, 안전한지 확인하는 것이 가장 중요하다.'],['잘못된 걸 보면 바로잡고 싶어진다.','잘못될 가능성을 보면 미리 대비하고 싶어진다.']],
+ '1-3':[['일을 옳게 하는 것이 먼저다.','일을 성공시키는 것이 먼저다.'],['규칙을 어기면서까지 이기고 싶지는 않다.','결과를 위해서라면 방식은 얼마든지 바꿀 수 있다.']],
+ '2-6':[['사람들이 나를 필요로 할 때 힘이 난다.','사람들을 믿을 수 있을 때 마음이 놓인다.'],['관계에서 나는 주로 챙겨 주는 쪽이다.','관계에서 나는 주로 의리를 지키는 쪽이다.']],
+ '2-9':[['사람들에게 먼저 다가가 도움을 준다.','사람들과 부딪치지 않고 편하게 지낸다.'],['서운함을 느끼면 결국 표현하게 된다.','서운해도 대개 그냥 넘긴다.']],
+ '3-7':[['목표를 이루는 과정 자체가 즐겁다.','새로운 경험을 하는 과정 자체가 즐겁다.'],['계획을 끝까지 밀어붙여 결과를 낸다.','더 재미있는 기회가 오면 계획을 바꾼다.']],
+ '3-8':[['남들에게 인정받는 성과가 중요하다.','누구에게도 휘둘리지 않는 힘이 중요하다.'],['상황에 맞춰 나를 잘 보여 주는 편이다.','상황이 어떻든 내 방식대로 밀고 나간다.']],
+ '4-5':[['내 감정을 깊이 들여다보고 표현하고 싶다.','감정보다 사실을 이해하고 정리하고 싶다.'],['남들이 나의 진짜 모습을 알아주길 바란다.','남들이 나의 공간을 존중해 주길 바란다.']],
+ '5-9':[['혼자 있을 때 생각을 깊게 파고든다.','혼자 있을 때 편안하게 쉬며 흘려보낸다.'],['사람과 거리를 두는 건 에너지를 아끼기 위해서다.','사람과 거리를 두는 건 갈등을 피하기 위해서다.']],
+ '6-9':[['불안하면 여러 가능성을 따져 보며 대비한다.','불안하면 신경 쓰지 않으려고 관심을 다른 데로 돌린다.'],['결정 전에 믿을 만한 사람에게 확인을 받고 싶다.','결정 전에 모두가 불편하지 않은지 살핀다.']]
+};
+const CORE = {1:['나는 옳고 바르게 살고 싶다.','실수 없는 완성도가 나를 편하게 한다.'],2:['나는 사랑받고 필요한 사람이고 싶다.','다른 사람을 도울 때 가장 나답다.'],3:['나는 가치 있고 성공한 사람이고 싶다.','성과를 낼 때 가장 나답다.'],4:['나는 나만의 특별함을 지키고 싶다.','감정을 솔직하게 표현할 때 가장 나답다.'],5:['나는 충분히 알고 유능하고 싶다.','혼자 깊이 이해할 때 가장 나답다.'],6:['나는 안전하고 믿을 곳이 있었으면 한다.','책임을 다하며 대비할 때 가장 나답다.'],7:['나는 자유롭고 즐겁게 살고 싶다.','새로운 걸 시도할 때 가장 나답다.'],8:['나는 강하고 스스로를 지키고 싶다.','앞장서서 이끌 때 가장 나답다.'],9:['나는 평화롭고 편안하고 싶다.','모두와 조화로울 때 가장 나답다.']};
+const CENTER = {'본능(장)':[8,9,1],'감정(가슴)':[2,3,4],'사고(머리)':[5,6,7]};
+const KEY='ido_enneagram_v1', TBKEY='ido_enneagram_tb_v1';
 let ans = JSON.parse(localStorage.getItem(KEY)||'[]'); let cur = 0;
+let tb = JSON.parse(localStorage.getItem(TBKEY)||'null');
 const $ = id => document.getElementById(id);
-function show(id){ ['intro','quiz','result'].forEach(s=>$(s).classList.toggle('hide', s!==id)); window.scrollTo(0,0); }
+function show(id){ ['intro','quiz','tb','result'].forEach(s=>$(s).classList.toggle('hide', s!==id)); window.scrollTo(0,0); }
 function save(){ localStorage.setItem(KEY, JSON.stringify(ans)); }
+function clearTb(){ tb=null; localStorage.removeItem(TBKEY); }
 function render(){
   const it = ITEMS[cur]; $('qtext').textContent = it.q;
   $('num').textContent = (cur+1)+' / '+ITEMS.length; $('pct').textContent = Math.round(cur/ITEMS.length*100)+'%';
@@ -109,28 +145,64 @@ function render(){
   $('scale').innerHTML = LABELS.map((l,i)=>`<button data-v="${i+1}" class="${ans[cur]===i+1?'on':''}"><b>${i+1}</b>${l}</button>`).join('');
   $('back').style.visibility = cur>0?'visible':'hidden';
 }
-$('scale').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; ans[cur]=+b.dataset.v; save(); if(cur<ITEMS.length-1){cur++;render();} else result(); });
+$('scale').addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; ans[cur]=+b.dataset.v; save(); clearTb(); if(cur<ITEMS.length-1){cur++;render();} else result(); });
 $('back').onclick = ()=>{ if(cur>0){cur--;render();} };
-$('restart').onclick = ()=>{ if(confirm('처음부터 다시 할까요?')){ ans=[]; save(); cur=0; render(); } };
-$('start').onclick = ()=>{ ans=[]; save(); cur=0; show('quiz'); render(); };
+$('restart').onclick = ()=>{ if(confirm('처음부터 다시 할까요?')){ ans=[]; save(); clearTb(); cur=0; render(); } };
+$('start').onclick = ()=>{ ans=[]; save(); clearTb(); cur=0; show('quiz'); render(); };
 $('resume').onclick = ()=>{ cur=Math.min(ans.findIndex(a=>!a)>=0?ans.findIndex(a=>!a):ans.length, ITEMS.length-1); show('quiz'); render(); };
-$('again').onclick = ()=>{ ans=[]; save(); cur=0; show('intro'); $('resume').classList.add('hide'); };
+$('again').onclick = ()=>{ ans=[]; save(); clearTb(); cur=0; show('intro'); $('resume').classList.add('hide'); };
+
+function score(){
+  const raw={1:0,2:0,3:0,4:0,5:0,6:0,7:0,8:0,9:0}, rev={1:0,2:0,3:0,4:0,5:0,6:0,7:0,8:0,9:0}, v={};
+  ITEMS.forEach((it,i)=>{ const a=ans[i]||3; if(!it.t){ v[it.v]=a; return; }
+    const s=(a-3)*(it.r?-1:1); raw[it.t]+=W_MAIN*s; if(it.r) rev[it.t]+=s;
+    (CONF[it.t]||[]).forEach(p=>{ raw[p]+=W_CONF*s; }); });
+  const mean = Object.values(raw).reduce((x,y)=>x+y,0)/9;
+  const ips={}; for(const t in raw) ips[t]=raw[t]-mean;
+  return {ips, rev, v};
+}
+function rank(ips, rev){ return Object.keys(ips).map(Number).sort((a,b)=> ips[b]-ips[a] || rev[b]-rev[a]); }
+function tbItems(a,b){ const lo=Math.min(a,b), hi=Math.max(a,b); const p=PAIRS[lo+'-'+hi];
+  if(p) return p.map(([x,y])=>({A:{t:lo,q:x},B:{t:hi,q:y}}));
+  return [0,1].map(k=>({A:{t:lo,q:CORE[lo][k]},B:{t:hi,q:CORE[hi][k]}})); }
 function result(){
-  const sc={1:0,2:0,3:0,4:0,5:0,6:0,7:0,8:0,9:0}, rv={1:0,2:0,3:0,4:0,5:0,6:0,7:0,8:0,9:0}; const v={};
-  ITEMS.forEach((it,i)=>{ const a=ans[i]||3; if(it.t){ const s=it.r?6-a:a; sc[it.t]+=s; if(it.r) rv[it.t]+=s; } else v[it.v]=a; });
-  const order = Object.keys(sc).map(Number).sort((a,b)=> sc[b]-sc[a] || rv[b]-rv[a]);
-  const m = order[0]; const L = m===1?9:m-1, R = m===9?1:m+1; const w = sc[L]>=sc[R]?L:R;
+  const {ips, rev} = score(); const o = rank(ips, rev);
+  const a=o[0], b=o[1];
+  if (ips[a]-ips[b] < GAP && !(tb && tb.pair && tb.pair.includes(a) && tb.pair.includes(b) && tb.picks.length===2)) return startTb(a,b);
+  finalize();
+}
+function startTb(a,b){
+  const items = tbItems(a,b); tb = {pair:[a,b], picks:[]}; let k=0;
+  const draw = ()=>{ const it=items[k]; const flip = (k%2===1); const L = flip?it.B:it.A, R = flip?it.A:it.B;
+    $('tbnum').textContent = '마지막 확인 '+(k+1)+' / 2';
+    $('tbopts').innerHTML = [L,R].map(x=>`<button data-t="${x.t}">${x.q}</button>`).join(''); };
+  $('tbopts').onclick = e=>{ const btn=e.target.closest('button'); if(!btn) return; tb.picks.push(+btn.dataset.t); k++;
+    if(k<items.length) draw(); else { localStorage.setItem(TBKEY, JSON.stringify(tb)); finalize(); } };
+  $('topcount').textContent=''; show('tb'); draw();
+}
+function finalize(){
+  const {ips, rev, v} = score();
+  if (tb && tb.picks) tb.picks.forEach(t=>{ ips[t]+=TB_BONUS; });
+  const o = rank(ips, rev); const m=o[0], second=o[1];
+  const L = m===1?9:m-1, R = m===9?1:m+1; const w = ips[L]>=ips[R]?L:R; const wingEven = Math.abs(ips[L]-ips[R]) < WING_EVEN;
+  const gap = ips[m]-ips[second]; const conf = gap>=8?'높음':gap>=GAP?'보통':'낮음';
   const T = TYPES[m];
-  $('rname').textContent = m+'번 '+T.n+' · '+m+'w'+w; $('rsum').textContent = T.s+' 날개는 '+w+'번 '+TYPES[w].n+'입니다.';
+  $('rname').textContent = m+'번 '+T.n+' · '+(wingEven? m+'w'+L+'/'+R : m+'w'+w);
+  $('rsum').textContent = T.s+(wingEven? ' 양쪽 날개('+L+'번 '+TYPES[L].n+', '+R+'번 '+TYPES[R].n+')가 고르게 나타납니다.' : ' 날개는 '+w+'번 '+TYPES[w].n+'입니다.');
+  $('rconf').textContent = '결과 확신도: '+conf+(conf==='낮음'? ' · '+second+'번 '+TYPES[second].n+'일 가능성도 있습니다.' : '');
   $('rstr').innerHTML = T.st.map(x=>'<li>'+x+'</li>').join(''); $('rcare').innerHTML = T.c.map(x=>'<li>'+x+'</li>').join(''); $('rgrow').textContent = T.g;
-  const mx = Math.max(...Object.values(sc));
-  $('rows').innerHTML = order.map(t=>`<div class="row ${t===m?'main':''}"><span>${t}번 ${TYPES[t].n}</span><span class="g"><i style="width:${Math.round((sc[t]-13)/52*100)}%"></i></span><span>${sc[t]}</span></div>`).join('');
+  const pct = t => Math.max(0, Math.min(100, Math.round(50 + ips[t]*50/40)));
+  $('rows').innerHTML = o.map(t=>`<div class="row ${t===m?'main':''}"><span>${t}번 ${TYPES[t].n}</span><span class="g"><i style="width:${pct(t)}%"></i></span><span>${pct(t)}</span></div>`).join('');
+  const cs = Object.entries(CENTER).map(([n,ts])=>[n, ts.reduce((s,t)=>s+pct(t),0)]); const tot = cs.reduce((s,c)=>s+c[1],0)||1;
+  $('rcenter').innerHTML = cs.map(([n,s])=>`<div class="row"><span>${n}</span><span class="g"><i style="width:${Math.round(s/tot*100)}%"></i></span><span>${Math.round(s/tot*100)}%</span></div>`).join('');
   const warn=[]; if(v.attn && v.attn!==3) warn.push('중간에 \'보통이다\'를 고르도록 안내한 문항의 응답이 달랐습니다.'); if(v.sd===5) warn.push('지나치게 바람직한 방향으로 답했을 수 있습니다.'); if(v.honest && v.honest<=2) warn.push('솔직하게 답하지 않았다고 응답했습니다.');
   $('rwarn').innerHTML = warn.length? '<div class="warn">'+warn.join(' ')+' 시간을 두고 다시 해 보면 더 정확한 결과를 얻을 수 있습니다.</div>' : '';
   $('share').onclick = ()=>{ const t='[이도 에니어그램 테스트] 나는 '+m+'번 '+T.n+' ('+m+'w'+w+')\n'+location.origin; navigator.clipboard.writeText(t).then(()=>alert('결과가 복사되었습니다.')); };
+  window.__RESULT = {type:m, wing:w, wingEven, second, gap, conf, ips, tb};
   $('topcount').textContent=''; show('result');
 }
-if (ans.filter(Boolean).length) { if (ans.filter(Boolean).length>=ITEMS.length) { $('resume').classList.remove('hide'); $('resume').textContent='지난 결과 보기'; $('resume').onclick=result; } else { $('resume').classList.remove('hide'); $('resume').textContent='이어서 하기 ('+ans.filter(Boolean).length+'/'+ITEMS.length+')'; } }
+const done = ans.filter(Boolean).length;
+if (done) { $('resume').classList.remove('hide'); if (done>=ITEMS.length) { $('resume').textContent='지난 결과 보기'; $('resume').onclick=result; } else { $('resume').textContent='이어서 하기 ('+done+'/'+ITEMS.length+')'; } }
 </script>
 </body>
 </html>
